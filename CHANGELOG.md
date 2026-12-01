@@ -6,6 +6,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-01
+
+### Added
+
+- macOS app: a mic button in quick capture dictates the task text. Recognition
+  runs on-device when the language supports it; `defaults write dev.karamd.bar
+  dictationLocale de-DE` picks the language.
+- macOS app: "Next Saturday" and "Next Sunday" shortcuts in the due date
+  picker. The shortcuts now sit beside the calendar.
+
 ### Removed
 
 - The taskmd binary is no longer a dev dependency: dropped
