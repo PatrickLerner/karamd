@@ -14,6 +14,11 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
     private var overviewHotKey: EventHotKeyRef?
     private var resignObserver: NSObjectProtocol?
     private weak var field: NSTextField?
+    private weak var mic: NSButton?
+    private var dictation: Dictation?
+    private var dictationPrefix = ""
+    /// Keeps the panel open while a permission prompt takes key status.
+    private var holdOpen = false
     private var fieldPad: CGFloat = 0
     nonisolated private static let log = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Logs/karamd-bar-capture.log")
@@ -94,13 +99,23 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
         field.lineBreakMode = .byWordWrapping
         field.maximumNumberOfLines = 0
         let fh = ceil(font.ascender - font.descender + font.leading) + 4
-        field.frame = NSRect(x: 48, y: (h - fh) / 2, width: w - 64, height: fh)
+        field.frame = NSRect(x: 48, y: (h - fh) / 2, width: w - 96, height: fh)
         field.autoresizingMask = [.height]
         fieldPad = (h - fh) / 2
         self.field = field
         bg.autoresizingMask = [.width, .height]
 
+        let mic = NSButton(image: Self.micImage(on: false), target: self, action: #selector(toggleDictation))
+        mic.isBordered = false
+        mic.toolTip = "Dictate"
+        mic.contentTintColor = .secondaryLabelColor
+        mic.frame = NSRect(x: w - 40, y: (h - 24) / 2, width: 24, height: 24)
+        mic.autoresizingMask = [.minYMargin]
+        self.mic = mic
+        dictation = Dictation()
+
         bg.addSubview(icon)
+        bg.addSubview(mic)
         bg.addSubview(field)
         p.contentView = bg
         if let screen = NSScreen.main?.visibleFrame {
@@ -108,7 +123,7 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
         }
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: p, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.hide() } }
+        ) { [weak self] _ in MainActor.assumeIsolated { if self?.holdOpen == false { self?.hide() } } }
         panel = p
         NSApp.activate()
         p.makeKeyAndOrderFront(nil)
@@ -116,14 +131,21 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
     }
 
     private func hide() {
+        dictation?.cancel()
+        dictation = nil
         if let o = resignObserver { NotificationCenter.default.removeObserver(o) }
         resignObserver = nil
         panel?.orderOut(nil)
         panel = nil
     }
 
-    /// Grow downwards with the text, top edge fixed, capped at 8 lines.
     func controlTextDidChange(_ obj: Notification) {
+        if dictation?.isRunning == true { dictation?.cancel() }
+        resize()
+    }
+
+    /// Grow downwards with the text, top edge fixed, capped at 8 lines.
+    private func resize() {
         guard let field, let p = panel, let cell = field.cell, let font = field.font else { return }
         field.validateEditing()
         let line = ceil(font.ascender - font.descender + font.leading)
@@ -154,6 +176,53 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
             return true
         default:
             return false
+        }
+    }
+
+    private static func micImage(on: Bool) -> NSImage {
+        let img = NSImage(systemSymbolName: on ? "mic.fill" : "mic", accessibilityDescription: "Dictate")!
+        return img.withSymbolConfiguration(.init(textStyle: .title3)) ?? img
+    }
+
+    private func setMic(on: Bool) {
+        mic?.image = Self.micImage(on: on)
+        mic?.contentTintColor = on ? .systemRed : .secondaryLabelColor
+    }
+
+    @objc private func toggleDictation() {
+        guard let d = dictation else { return }
+        if d.isRunning {
+            d.stop()
+            return
+        }
+        holdOpen = true
+        Task { [weak self] in
+            let ok = await Dictation.authorize()
+            guard let self else { return }
+            holdOpen = false
+            guard let p = panel, let field, dictation === d else { return }
+            NSApp.activate()
+            p.makeKeyAndOrderFront(nil)
+            p.makeFirstResponder(field)
+            field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+            guard ok else {
+                field.placeholderString = "Allow Microphone and Speech Recognition in System Settings"
+                return
+            }
+            let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            dictationPrefix = text.isEmpty ? "" : text + " "
+            setMic(on: true)
+            d.start(
+                onText: { [weak self] t in
+                    guard let self, let field = self.field else { return }
+                    field.stringValue = self.dictationPrefix + t
+                    field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+                    self.resize()
+                },
+                onEnd: { [weak self] msg in
+                    self?.setMic(on: false)
+                    if let msg { self?.field?.placeholderString = msg }
+                })
         }
     }
 

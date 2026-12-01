@@ -33,5 +33,9 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictate a new task.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turn dictation into task text.</string>
 </dict>
 </plist>
