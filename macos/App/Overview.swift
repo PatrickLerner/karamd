@@ -529,12 +529,7 @@ struct TaskEditor: View {
 
     private func datePopover(_ t: KTask) -> some View {
         let quick = Day.quickPicks()
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(quick, id: \.label) { q in
-                    Button(q.label) { setDue(q.date) }.controlSize(.small)
-                }
-            }
+        return HStack(alignment: .top, spacing: 16) {
             DatePicker(
                 "",
                 selection: Binding(
@@ -544,14 +539,26 @@ struct TaskEditor: View {
             )
             .datePickerStyle(.graphical)
             .labelsHidden()
-            if t.due != nil {
-                Button("Remove Date", role: .destructive) {
-                    pickingDate = false
-                    act { try await KaramdCLI.live.edit(id, "due", "") }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(quick, id: \.label) { q in
+                    Button {
+                        setDue(q.date)
+                    } label: {
+                        Text(q.label).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .controlSize(.small)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.red)
+                Spacer(minLength: 8)
+                if t.due != nil {
+                    Button("Remove Date", role: .destructive) {
+                        pickingDate = false
+                        act { try await KaramdCLI.live.edit(id, "due", "") }
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
+                }
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(16)
     }

@@ -77,16 +77,23 @@ struct DayTests {
 
     @Test func quickPicks() {
         let picks = Day.quickPicks(now: now, calendar: utc)
-        #expect(picks.map(\.label) == ["Today", "Tomorrow", "Next Monday", "In a Week"])
+        #expect(
+            picks.map(\.label) == ["Today", "Tomorrow", "Next Saturday", "Next Sunday", "Next Monday", "In a Week"])
         #expect(
             picks.map { Day.string($0.date, calendar: utc) } == [
-                "2026-01-15", "2026-01-16", "2026-01-19", "2026-01-22",
+                "2026-01-15", "2026-01-16", "2026-01-17", "2026-01-18", "2026-01-19", "2026-01-22",
             ])
     }
 
-    @Test(arguments: [("2026-01-18", "2026-01-19"), ("2026-01-19", "2026-01-26"), ("2026-01-17", "2026-01-19")])
-    func nextMonday(from: String, want: String) {
-        #expect(Day.string(Day.quickPicks(now: day(from), calendar: utc)[2].date, calendar: utc) == want)
+    @Test(arguments: [
+        ("Next Monday", "2026-01-18", "2026-01-19"), ("Next Monday", "2026-01-19", "2026-01-26"),
+        ("Next Monday", "2026-01-17", "2026-01-19"), ("Next Saturday", "2026-01-16", "2026-01-17"),
+        ("Next Saturday", "2026-01-17", "2026-01-24"), ("Next Sunday", "2026-01-17", "2026-01-18"),
+        ("Next Sunday", "2026-01-18", "2026-01-25"),
+    ])
+    func nextWeekday(label: String, from: String, want: String) throws {
+        let pick = try #require(Day.quickPicks(now: day(from), calendar: utc).first { $0.label == label })
+        #expect(Day.string(pick.date, calendar: utc) == want)
     }
 
     @Test func dstDayStillCountsAsOne() throws {

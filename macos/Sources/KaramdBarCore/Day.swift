@@ -40,13 +40,17 @@ public enum Day {
     /// Shortcuts in the due date picker.
     public static func quickPicks(now: Date = .now, calendar: Calendar = .current) -> [(label: String, date: Date)] {
         let today = calendar.startOfDay(for: now)
-        // Weekday 1 is Sunday; on a Monday, next Monday is a week away.
-        let ahead = (9 - calendar.component(.weekday, from: today)) % 7
-        let monday = adding(ahead == 0 ? 7 : ahead, to: today, calendar: calendar)
+        // Weekday 1 is Sunday. Always strictly ahead: on a Monday, next Monday is a week away.
+        func next(_ weekday: Int) -> Date {
+            let ahead = (weekday - calendar.component(.weekday, from: today) + 7) % 7
+            return adding(ahead == 0 ? 7 : ahead, to: today, calendar: calendar)
+        }
         return [
             ("Today", today),
             ("Tomorrow", adding(1, to: today, calendar: calendar)),
-            ("Next Monday", monday),
+            ("Next Saturday", next(7)),
+            ("Next Sunday", next(1)),
+            ("Next Monday", next(2)),
             ("In a Week", adding(7, to: today, calendar: calendar)),
         ]
     }
