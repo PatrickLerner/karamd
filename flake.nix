@@ -30,19 +30,19 @@
       prebuilt = {
         "x86_64-linux" = {
           target = "x86_64-unknown-linux-musl";
-          hash = "sha256-IxwNxGdRrvYeB7X9tLyrtIJyTnKA+95gE3Z1FcbeiOs=";
+          hash = "sha256-zIYFuuFLeap/aAvt0Z3iY36fPDsacRNsoI2Cl5cjutw=";
         };
         "aarch64-linux" = {
           target = "aarch64-unknown-linux-musl";
-          hash = "sha256-5FdyPP7RSMeIPgb0oLuM6lOmKagt6r8mJs4Lk60tC2s=";
+          hash = "sha256-d6y8KR8ifEbU37u9ZtycYlR0of/icj858QPIWfxM3Yg=";
         };
         "x86_64-darwin" = {
           target = "x86_64-apple-darwin";
-          hash = "sha256-UfQZ4FeLTgc8THXGOhT3z92r0puq7OthzTo0TF7d1KQ=";
+          hash = "sha256-Sp0G5Mr4RJWiVhyJwcJTSO6Sl51gl19eBMC8oELD4MU=";
         };
         "aarch64-darwin" = {
           target = "aarch64-apple-darwin";
-          hash = "sha256-iqC3PZhWxMhwA4AY2oNXPTQXhrzYqMoV6/cR4eRCcxs=";
+          hash = "sha256-GYuGILGxz+IRtjbAwrij8TEaAofZhpJZRNIy0nQY+EY=";
         };
       };
 
@@ -101,7 +101,7 @@
             {
               src = final.fetchurl {
                 url = "https://github.com/PatrickLerner/karamd/releases/download/v${version}/karamd-web-dist.tar.gz";
-                hash = "sha256-tAb8ZYseHUGCfmFR/HhQ42GH8xHtJ9ENJXJ7Pf3vV4w=";
+                hash = "sha256-22kXBi3c3iHaVc8MwhEB3Q21fj6qbK0kY3Mh3DWcVWg=";
               };
               nativeBuildInputs = [ final.gnutar final.gzip ];
             }
@@ -118,7 +118,7 @@
           inherit version;
           src = final.fetchurl {
             url = "https://github.com/PatrickLerner/karamd/releases/download/v${version}/karamd-bar-macos.zip";
-            hash = "sha256-RC72Lwy27bMrOJLjFVnDLLlliuvUSTXqu+JD8hyTlhw=";
+            hash = "sha256-eaVnuWRWdb1+FD505Bd9xqPI/hExyGd1UnWdUVXnSp4=";
           };
           nativeBuildInputs = [ final.unzip ];
           sourceRoot = ".";
