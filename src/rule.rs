@@ -25,6 +25,9 @@ pub enum Trigger {
     Weekly,
     /// Due on the Nth (or last) weekday of the month, once per month.
     NthWeekday,
+    /// Due on each listed weekday (default all seven), once per day, never while
+    /// a task for the key is open.
+    Daily,
 }
 
 /// The `week` field of an `nth_weekday` rule: either a number (`1`-`4`) or the
@@ -59,6 +62,7 @@ impl Trigger {
             Trigger::Monthly => "monthly",
             Trigger::Weekly => "weekly",
             Trigger::NthWeekday => "nth_weekday",
+            Trigger::Daily => "daily",
         }
     }
 
@@ -72,6 +76,7 @@ impl Trigger {
             Trigger::Monthly => &["day_of_month", "lead_days", "interval", "anchor"],
             Trigger::Weekly => &["day_of_week", "interval", "anchor"],
             Trigger::NthWeekday => &["day_of_week", "week", "interval", "anchor"],
+            Trigger::Daily => &["days"],
         }
     }
 }
@@ -102,6 +107,11 @@ pub struct Rule {
     /// [`Rule::validate`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_of_week: Option<String>,
+    /// daily: weekdays the task is due on, each one of `mon`..`sun`. Omitted
+    /// means every day; an empty list or a duplicate is rejected by
+    /// [`Rule::validate`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Vec<String>>,
     /// nth_weekday: which occurrence of `day_of_week` in the month (`1`-`4` or
     /// `last`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -261,6 +271,25 @@ impl Rule {
                     );
                 }
             }
+            Trigger::Daily => {
+                if let Some(days) = &self.days {
+                    if days.is_empty() {
+                        bail!("rule `{}`: `days` must not be empty", self.key);
+                    }
+                    let mut seen = HashSet::new();
+                    for day in days {
+                        if crate::due::parse_weekday(day).is_none() {
+                            bail!(
+                                "rule `{}`: `days` entries must be one of mon,tue,wed,thu,fri,sat,sun",
+                                self.key
+                            );
+                        }
+                        if !seen.insert(day.as_str()) {
+                            bail!("rule `{}`: duplicate `days` entry `{day}`", self.key);
+                        }
+                    }
+                }
+            }
             Trigger::NthWeekday => {
                 let dow = self.day_of_week.as_deref().with_context(|| {
                     format!("rule `{}`: nth_weekday requires `day_of_week`", self.key)
@@ -327,7 +356,7 @@ impl Rule {
     /// owned by exactly one or two triggers (see [`Trigger::owned_fields`]).
     fn reject_foreign_fields(&self) -> Result<()> {
         let owned = self.trigger.owned_fields();
-        let present: [(&str, bool); 8] = [
+        let present: [(&str, bool); 9] = [
             ("every_days", self.every_days.is_some()),
             ("annual", self.annual.is_some()),
             ("day_of_month", self.day_of_month.is_some()),
@@ -336,6 +365,7 @@ impl Rule {
             ("week", self.week.is_some()),
             ("interval", self.interval.is_some()),
             ("anchor", self.anchor.is_some()),
+            ("days", self.days.is_some()),
         ];
         for (name, is_set) in present {
             if is_set && !owned.contains(&name) {
@@ -600,6 +630,87 @@ mod tests {
             let msg = err.to_string();
             assert!(msg.contains(field), "expected `{field}` in: {msg}");
             assert!(msg.contains("is not valid for"), "wrong message: {msg}");
+        }
+    }
+
+    #[test]
+    fn daily_parses_and_round_trips() {
+        let raw = "- key: a\n  title: t\n  trigger: daily\n  days:\n  - mon\n  - fri\n- key: b\n  title: t\n  trigger: daily\n";
+        let rules = load_rules(raw).unwrap();
+        assert_eq!(rules[0].trigger, Trigger::Daily);
+        assert_eq!(
+            rules[0].days.as_deref(),
+            Some(&["mon".to_string(), "fri".to_string()][..])
+        );
+        assert_eq!(rules[1].days, None);
+        validate_all(&rules).unwrap();
+        assert_eq!(dump_rules(&rules).unwrap(), raw);
+    }
+
+    #[test]
+    fn validate_accepts_daily_all_weekdays() {
+        let raw =
+            "- key: k\n  title: t\n  trigger: daily\n  days: [mon, tue, wed, thu, fri, sat, sun]\n";
+        load_rules(raw).unwrap()[0].validate().unwrap();
+    }
+
+    #[test]
+    fn validate_rejects_daily_empty_days() {
+        let raw = "- key: k\n  title: t\n  trigger: daily\n  days: []\n";
+        let err = load_rules(raw).unwrap()[0].validate().unwrap_err();
+        assert!(err.to_string().contains("must not be empty"));
+    }
+
+    #[test]
+    fn validate_rejects_daily_invalid_days() {
+        for bad in ["friday", "Fri", "5", "\"\""] {
+            let raw = format!("- key: k\n  title: t\n  trigger: daily\n  days: [mon, {bad}]\n");
+            let err = load_rules(&raw).unwrap()[0].validate().unwrap_err();
+            assert!(err.to_string().contains("mon,tue"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn validate_rejects_daily_duplicate_days() {
+        let raw = "- key: k\n  title: t\n  trigger: daily\n  days: [mon, fri, mon]\n";
+        let err = load_rules(raw).unwrap()[0].validate().unwrap_err();
+        assert!(err.to_string().contains("duplicate"));
+    }
+
+    #[test]
+    fn validate_rejects_foreign_fields_on_daily() {
+        for (extra, field) in [
+            ("day_of_week: fri", "day_of_week"),
+            ("interval: 2", "interval"),
+            ("anchor: 2026-07-10", "anchor"),
+            ("lead_days: 2", "lead_days"),
+            ("every_days: 3", "every_days"),
+            ("day_of_month: 5", "day_of_month"),
+            ("week: 1", "week"),
+            ("annual: \"01-01\"", "annual"),
+        ] {
+            let raw = format!("- key: k\n  title: t\n  trigger: daily\n  {extra}\n");
+            let err = load_rules(&raw).unwrap()[0].validate().unwrap_err();
+            let msg = err.to_string();
+            assert!(
+                msg.contains(field) && msg.contains("is not valid for"),
+                "{msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_days_on_other_triggers() {
+        for spec in [
+            "after_completion\n  every_days: 3",
+            "calendar\n  annual: \"01-01\"\n  lead_days: 2",
+            "monthly\n  day_of_month: 5\n  lead_days: 2",
+            "weekly\n  day_of_week: fri",
+            "nth_weekday\n  day_of_week: mon\n  week: 1",
+        ] {
+            let raw = format!("- key: k\n  title: t\n  trigger: {spec}\n  days: [mon]\n");
+            let err = load_rules(&raw).unwrap()[0].validate().unwrap_err();
+            assert!(err.to_string().contains("`days` is not valid"), "{spec}");
         }
     }
 

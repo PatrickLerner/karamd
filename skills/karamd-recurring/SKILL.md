@@ -1,6 +1,6 @@
 ---
 name: karamd-recurring
-description: The karamd recurring-rules config format (`.taskmd.recurring.yaml`): rule fields, the five triggers (after_completion, calendar, monthly, weekly, nth_weekday), optional body, and the dedup markers karamd stamps on generated tasks. Use when authoring or editing a `.taskmd.recurring.yaml` file, or explaining how karamd decides a recurring task is due.
+description: The karamd recurring-rules config format (`.taskmd.recurring.yaml`): rule fields, the six triggers (after_completion, calendar, monthly, weekly, nth_weekday, daily), optional body, and the dedup markers karamd stamps on generated tasks. Use when authoring or editing a `.taskmd.recurring.yaml` file, or explaining how karamd decides a recurring task is due.
 ---
 
 # karamd recurring rules (`.taskmd.recurring.yaml`)
@@ -22,7 +22,7 @@ Every rule requires:
 |-------|---------|
 | `key` | Dedup marker, unique across the whole file. Groups a rule's tasks. |
 | `title` | Task title (becomes the `# <title>` heading). |
-| `trigger` | One of `after_completion`, `calendar`, `monthly`, `weekly`, `nth_weekday`. |
+| `trigger` | One of `after_completion`, `calendar`, `monthly`, `weekly`, `nth_weekday`, `daily`. |
 
 Trigger-specific fields:
 
@@ -47,6 +47,12 @@ Trigger-specific fields:
   `last`). Due on the Nth (or last) matching weekday of the month, once per
   month, e.g. "first Monday", "last Friday". On-or-after that date so a late run
   catches up within the month; an open task for the key blocks a second.
+- **`daily`**: optional `days`, a YAML list of weekdays in the `weekly` form
+  (`mon`..`sun`; empty list, other forms and duplicates are rejected). Omitted
+  means every day. Due when today's weekday is in `days`, once per day. An open
+  task for the key blocks a new one, even from an earlier day, so there is never
+  more than one at a time. Missed days are never backfilled. `interval`,
+  `anchor` and `lead_days` are rejected; `days` is rejected on other triggers.
 
 `weekly`, `monthly`, and `nth_weekday` also accept an optional **`interval`**
 (integer >= 1, default 1 = every period) and **`anchor`** (`YYYY-MM-DD`, a date
@@ -86,6 +92,8 @@ how it avoids duplicates. The exact form encodes the period:
   the ISO year can differ from the calendar year near Jan 1)
 - `nth_weekday` → `recurring: "<key>:YYYY-MM"` (same month discriminator as
   `monthly`)
+- `daily` → `recurring: "<key>:YYYY-MM-DD"` (today's date, e.g.
+  `weekday-triage:2026-07-10`)
 
 The period suffix is what makes "once per period" hold even if the task is
 completed early inside its lead window. This is an unknown field to taskmd, so
@@ -108,6 +116,13 @@ if a task already carries that marker (e.g. it was completed early this week),
 nothing is created. The discriminator is always the *current* ISO week, so a
 fully skipped week is never backfilled.
 
+### How due-ness reads state (daily)
+
+Same two guards as weekly. An *open* task for the key blocks creation, even one
+from an earlier day. Then, if today's weekday is in `days`, the marker is today's
+`YYYY-MM-DD`; a task already carrying it (completed early today) blocks a second.
+The next eligible day after completion creates again.
+
 ## Example file
 
 ```yaml
@@ -119,6 +134,12 @@ fully skipped week is never backfilled.
   phase: next
   priority: medium
   tags: [personal]
+
+# Every weekday, one at a time: nothing new while the last one is open.
+- key: weekday-triage
+  title: "Triage inbox"
+  trigger: daily
+  days: [mon, tue, wed, thu, fri]
 
 # Fixed annual date, once per year, surfaced 10 days early.
 - key: annual-birthday
@@ -195,6 +216,8 @@ fully skipped week is never backfilled.
 - Using `done`/`in_progress` anywhere: statuses are `completed`, `in-progress`,
   `in-review` (see `taskmd-format`).
 - `lead_days` above 27 on `monthly`: rejected.
+- Five `weekly` rules to get a weekday task: use one `daily` rule with `days`.
+  Separate keys do not block each other, so a missed task piles up.
 - A field owned by another trigger (e.g. `day_of_month` on a `weekly` rule, or
   `day_of_week` on `monthly`): rejected. Each trigger accepts only its own
   fields, so a misplaced field fails loudly instead of being ignored.

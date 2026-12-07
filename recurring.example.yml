@@ -56,6 +56,18 @@
   priority: medium
   tags: [ops]
 
+# Each listed weekday, once per day (dedup marker key:YYYY-MM-DD). `days` is a
+# list of mon|tue|wed|thu|fri|sat|sun; omit it for every day. An open task for
+# the key blocks a new one (even from an earlier day), so a missed Monday task
+# is never joined by Tuesday's. Missed days are not backfilled. `interval`,
+# `anchor` and `lead_days` are not valid here.
+- key: weekday-triage
+  title: "Triage inbox"
+  trigger: daily
+  days: [mon, tue, wed, thu, fri]
+  priority: medium
+  tags: [work]
+
 # Interval: run only every Nth period. `weekly`, `monthly`, and `nth_weekday`
 # accept `interval` (>= 1, default 1 = every period) and an optional `anchor`
 # (a YYYY-MM-DD date on the desired cadence). Here: a retro every 2nd ISO week

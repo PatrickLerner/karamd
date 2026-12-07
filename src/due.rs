@@ -189,6 +189,25 @@ pub fn weekly_due_every(
     Some(format!("{:04}-W{:02}", iso.year(), iso.week()))
 }
 
+/// Every weekday, the `daily` default when a rule omits `days`.
+pub const ALL_WEEKDAYS: [Weekday; 7] = [
+    Weekday::Mon,
+    Weekday::Tue,
+    Weekday::Wed,
+    Weekday::Thu,
+    Weekday::Fri,
+    Weekday::Sat,
+    Weekday::Sun,
+];
+
+/// daily: due when today's weekday is in `days`, returning today's `YYYY-MM-DD`
+/// discriminator (the dedup marker suffix). Always today's date, so a missed day
+/// is never backfilled.
+pub fn daily_due(today: NaiveDate, days: &[Weekday]) -> Option<String> {
+    days.contains(&today.weekday())
+        .then(|| today.format("%Y-%m-%d").to_string())
+}
+
 /// Which occurrence of a weekday within a month a `nth_weekday` rule targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeekOrdinal {
@@ -446,6 +465,32 @@ mod tests {
         for bad in ["Fri", "friday", "5", "", "mo", "fri "] {
             assert_eq!(parse_weekday(bad), None);
         }
+    }
+
+    #[test]
+    fn daily_due_only_on_listed_weekdays() {
+        let weekdays = [Weekday::Mon, Weekday::Fri];
+        // 2026-07-10 is a Friday, 07-11 a Saturday.
+        assert_eq!(
+            daily_due(d(2026, 7, 10), &weekdays),
+            Some("2026-07-10".to_string())
+        );
+        assert_eq!(daily_due(d(2026, 7, 11), &weekdays), None);
+    }
+
+    #[test]
+    fn daily_due_all_weekdays_covers_every_day() {
+        for day in 6..=12 {
+            assert!(daily_due(d(2026, 7, day), &ALL_WEEKDAYS).is_some());
+        }
+    }
+
+    #[test]
+    fn daily_due_zero_pads_the_date() {
+        assert_eq!(
+            daily_due(d(2026, 1, 5), &ALL_WEEKDAYS),
+            Some("2026-01-05".to_string())
+        );
     }
 
     #[test]

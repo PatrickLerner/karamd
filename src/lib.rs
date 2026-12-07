@@ -6,7 +6,7 @@
 //! (idempotency), because every generated task carries a `recurring:` marker
 //! that the next run reads back.
 //!
-//! Four triggers, all defined in [`due`]:
+//! Six triggers, all defined in [`due`]:
 //!   - `after_completion`: due N days after the last occurrence was *completed*.
 //!   - `calendar`: due `lead_days` before a fixed annual date, once per year.
 //!   - `monthly`: due `lead_days` before a fixed day of the month, once per month.
@@ -14,6 +14,8 @@
 //!     the week if a run is missed).
 //!   - `nth_weekday`: due on the Nth (or last) weekday of the month, once per
 //!     month (e.g. first Monday, last Friday).
+//!   - `daily`: due on each listed weekday (default every day), once per day;
+//!     an open task for the key blocks a second, a missed day is not backfilled.
 
 use std::ffi::OsString;
 use std::fs;
@@ -463,6 +465,7 @@ fn marker_belongs(marker: &str, rule: &Rule) -> bool {
         Trigger::Monthly => discriminator.is_some_and(is_year_month),
         Trigger::Weekly => discriminator.is_some_and(is_iso_week),
         Trigger::NthWeekday => discriminator.is_some_and(is_year_month),
+        Trigger::Daily => discriminator.is_some_and(is_full_date),
     }
 }
 
@@ -473,6 +476,17 @@ fn is_year_month(s: &str) -> bool {
         && b[..4].iter().all(u8::is_ascii_digit)
         && b[4] == b'-'
         && b[5..].iter().all(u8::is_ascii_digit)
+}
+
+/// Is `s` a `YYYY-MM-DD` discriminator (as produced by [`due::daily_due`])?
+fn is_full_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..].iter().all(u8::is_ascii_digit)
 }
 
 /// Is `s` a `YYYY-Www` discriminator (as produced by [`due::weekly_due`])?
@@ -513,6 +527,10 @@ fn parse_anchor(rule: &Rule) -> Result<Option<NaiveDate>> {
 ///   - nth_weekday: like weekly but scoped to the month — an open task blocks;
 ///     otherwise due once per month when today is on or after the Nth/last
 ///     weekday, keyed by a `YYYY-MM` discriminator.
+///
+///   - daily: an open task blocks (even from an earlier day); otherwise due when
+///     today's weekday is in `days`, keyed by a `YYYY-MM-DD` discriminator so
+///     completing early today can't re-trigger today.
 ///
 /// `interval`/`anchor` (weekly/monthly/nth_weekday) further gate which periods
 /// are eligible (the `due` cadence check).
@@ -583,6 +601,26 @@ fn decide(rule: &Rule, existing: &[ExistingTask], today: NaiveDate) -> Result<Op
             match due::weekly_due_every(today, target, interval, anchor) {
                 Some(week) => {
                     let marker = format!("{}:{week}", rule.key);
+                    let exists = mine.iter().any(|t| t.recurring.as_deref() == Some(&marker));
+                    Ok((!exists).then_some(marker))
+                }
+                None => Ok(None),
+            }
+        }
+        Trigger::Daily => {
+            let days = match &rule.days {
+                Some(days) => days
+                    .iter()
+                    .map(|d| due::parse_weekday(d).context("daily needs valid days"))
+                    .collect::<Result<Vec<_>>>()?,
+                None => due::ALL_WEEKDAYS.to_vec(),
+            };
+            if mine.iter().any(|t| t.is_open()) {
+                return Ok(None);
+            }
+            match due::daily_due(today, &days) {
+                Some(date) => {
+                    let marker = format!("{}:{date}", rule.key);
                     let exists = mine.iter().any(|t| t.recurring.as_deref() == Some(&marker));
                     Ok((!exists).then_some(marker))
                 }
@@ -1535,6 +1573,131 @@ mod tests {
         );
     }
 
+    const DAILY: &str =
+        "- key: standup\n  title: Standup\n  trigger: daily\n  days: [mon, tue, wed, thu, fri]\n";
+
+    #[test]
+    fn marker_belongs_daily_accepts_only_full_dates() {
+        let daily = &rule::load_rules(DAILY).unwrap()[0];
+        assert!(marker_belongs("standup:2026-07-10", daily));
+        for bad in [
+            "standup",
+            "standup:2026",
+            "standup:2026-07",
+            "standup:2026-W28",
+            "standup:2026-07-1x",
+            "standup:2026-0x-10",
+            "standup:20x6-07-10",
+            "standup:2026_07_10",
+            "standup:2026-07_10",
+            "standup:2026-07-100",
+            "other:2026-07-10",
+        ] {
+            assert!(!marker_belongs(bad, daily), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_daily_markers_are_full_dates() {
+        for yaml in [WEEKLY, MONTHLY, CAL, AFTER, NTH] {
+            let r = &rule::load_rules(yaml).unwrap()[0];
+            assert!(!marker_belongs(&format!("{}:2026-07-10", r.key), r));
+        }
+    }
+
+    #[test]
+    fn daily_creates_on_a_listed_weekday() {
+        let (vault, config) = vault_with_rules(DAILY);
+        // 2026-07-10 is a Friday.
+        let r = generate(&vault, &config, day(2026, 7, 10), false).unwrap();
+        assert_eq!(r.created.len(), 1);
+        assert_eq!(r.created[0].marker, "standup:2026-07-10");
+    }
+
+    #[test]
+    fn daily_skips_a_day_outside_days() {
+        let (vault, config) = vault_with_rules(DAILY);
+        // Saturday and Sunday.
+        for d in [11, 12] {
+            assert_eq!(
+                generate(&vault, &config, day(2026, 7, d), false).unwrap(),
+                Report::default()
+            );
+        }
+    }
+
+    #[test]
+    fn daily_open_task_from_yesterday_blocks_today() {
+        let (vault, config) = vault_with_rules(DAILY);
+        let open = "---\nid: \"001\"\nstatus: pending\nrecurring: \"standup:2026-07-09\"\n---\n";
+        fs::write(vault.join("tasks/001-standup.md"), open).unwrap();
+        assert_eq!(
+            generate(&vault, &config, day(2026, 7, 10), false).unwrap(),
+            Report::default()
+        );
+    }
+
+    #[test]
+    fn daily_creates_again_on_next_eligible_day_after_completion() {
+        let (vault, config) = vault_with_rules(DAILY);
+        let r = generate(&vault, &config, day(2026, 7, 10), false).unwrap();
+        let path = vault.join("tasks").join(&r.created[0].filename);
+        let content = fs::read_to_string(&path)
+            .unwrap()
+            .replace("status: pending", "status: completed");
+        fs::write(&path, content).unwrap();
+        // Saturday is outside `days`; Monday creates again.
+        assert_eq!(
+            generate(&vault, &config, day(2026, 7, 11), false).unwrap(),
+            Report::default()
+        );
+        let r = generate(&vault, &config, day(2026, 7, 13), false).unwrap();
+        assert_eq!(r.created.len(), 1);
+        assert_eq!(r.created[0].marker, "standup:2026-07-13");
+    }
+
+    #[test]
+    fn daily_completed_today_is_not_recreated_today() {
+        let (vault, config) = vault_with_rules(DAILY);
+        let r = generate(&vault, &config, day(2026, 7, 10), false).unwrap();
+        let path = vault.join("tasks").join(&r.created[0].filename);
+        let content = fs::read_to_string(&path)
+            .unwrap()
+            .replace("status: pending", "status: completed");
+        fs::write(&path, content).unwrap();
+        assert_eq!(
+            generate(&vault, &config, day(2026, 7, 10), false).unwrap(),
+            Report::default()
+        );
+    }
+
+    #[test]
+    fn daily_missed_days_are_not_backfilled() {
+        let (vault, config) = vault_with_rules(DAILY);
+        let old = "---\nid: \"001\"\nstatus: completed\nrecurring: \"standup:2026-07-06\"\ncompleted_at: 2026-07-06\n---\n";
+        fs::write(vault.join("tasks/001-standup.md"), old).unwrap();
+        let r = generate(&vault, &config, day(2026, 7, 10), false).unwrap();
+        assert_eq!(r.created.len(), 1);
+        assert_eq!(r.created[0].marker, "standup:2026-07-10");
+    }
+
+    #[test]
+    fn daily_without_days_fires_every_day() {
+        let yaml = "- key: water\n  title: Water\n  trigger: daily\n";
+        for d in 6..=12 {
+            let (vault, config) = vault_with_rules(yaml);
+            let r = generate(&vault, &config, day(2026, 7, d), false).unwrap();
+            assert_eq!(r.created.len(), 1, "day {d}");
+        }
+    }
+
+    #[test]
+    fn decide_daily_invalid_day_errors() {
+        let mut r = bare_rule(Trigger::Daily);
+        r.days = Some(vec!["friday".into()]);
+        assert!(decide(&r, &[], day(2026, 7, 10)).is_err());
+    }
+
     #[test]
     fn decide_weekly_bad_anchor_errors() {
         let mut r = bare_rule(Trigger::Weekly);
@@ -1942,6 +2105,7 @@ mod tests {
             day_of_month: None,
             day_of_week: None,
             week: None,
+            days: None,
             interval: None,
             anchor: None,
             phase: None,

@@ -6,6 +6,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- New recurring trigger `daily`. It creates a task on each weekday listed in
+  `days` (`mon`..`sun`, default every day), once per day. An open task for the
+  key blocks a new one, so a missed Monday task is never joined by Tuesday's.
+  Missed days are not backfilled.
+
 ## [0.16.0] - 2026-12-01
 
 ### Added

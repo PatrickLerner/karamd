@@ -86,7 +86,7 @@ when a rule is due. Idempotent: running it repeatedly on the same day never
 creates duplicates. Dedup is a `recurring: <key>` frontmatter field on every
 generated task.
 
-Five trigger kinds:
+Six trigger kinds:
 
 - **after_completion** — next task appears N days after the *last one was
   completed* (interval-from-completion, e.g. a periodic check-in every ~18d).
@@ -106,6 +106,12 @@ Five trigger kinds:
   the month, once per month (dedup marker `key:YYYY-MM`, e.g. first Monday, last
   Friday). Due on or after that date so a late run catches up within the month;
   an open task for the key blocks a second.
+- **daily** — task appears on each weekday listed in `days` (a YAML list of
+  `mon`…`sun`; omitted means every day), once per day (dedup marker
+  `key:YYYY-MM-DD`, e.g. `days: [mon, tue, wed, thu, fri]` for a weekday task).
+  An open task for the key blocks a new one, even from an earlier day, so a
+  missed Monday task is never joined by Tuesday's. Missed days are not
+  backfilled. No `interval`, `anchor` or `lead_days`.
 
 These are genuinely different triggers. karamd reads task *state* each run
 rather than blindly emitting on a schedule, so none piles up duplicates.

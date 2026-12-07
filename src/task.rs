@@ -237,6 +237,7 @@ mod tests {
             day_of_month: None,
             day_of_week: None,
             week: None,
+            days: None,
             interval: None,
             anchor: None,
             phase: Some("next".into()),

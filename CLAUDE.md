@@ -9,7 +9,7 @@ general taskmd tool: task verbs, query, ranked next, validate, web UI
   existing task files, creates a new task only when a rule is due. Must be
   **idempotent** — re-running on the same day never duplicates. Dedup marker:
   `recurring: <key>` frontmatter on generated tasks.
-- Five triggers: `after_completion` (N days after the last one was completed),
+- Six triggers: `after_completion` (N days after the last one was completed),
   `calendar` (lead_days before a fixed annual date, once per year), `monthly`
   (lead_days before a fixed day of the month, once per month; marker
   `key:YYYY-MM`; day 29-31 clamps to the month's last day; lead_days 0-27),
@@ -18,7 +18,9 @@ general taskmd tool: task verbs, query, ranked next, validate, web UI
   catches up, a missed week is not backfilled, and an open task for the key
   blocks a second), and `nth_weekday` (the `week`-th `1`..`4`/`last` `day_of_week`
   of the month, once per month; marker `key:YYYY-MM`; on-or-after within the
-  month, open-task guard, like weekly but month-scoped). The code reads task
+  month, open-task guard, like weekly but month-scoped), and `daily` (each
+  weekday in optional `days`, default all seven; once per day; marker
+  `key:YYYY-MM-DD`; open-task guard). The code reads task
   *state* each run, never blindly emits on a schedule.
 - `weekly`/`monthly`/`nth_weekday` also take an optional `interval` (every Nth
   period, default 1) + `anchor` (`YYYY-MM-DD` on the cadence; omitted aligns to a
@@ -190,6 +192,14 @@ dropped ("prüfen" → "pr-fen"). Covered by a unit test — keep it green.
   skipped week is never backfilled because the discriminator is always today's
   week. No `lead_days`: weekly is strictly on-or-after the day (kept simple; add
   a lead only if a use case appears).
+- **daily**: `days` is a list of canonical weekdays (`parse_weekday`); empty,
+  non-canonical and duplicate entries are rejected, and `days` is rejected on
+  other triggers (`interval`/`anchor`/`lead_days` on daily too). Due when today's
+  weekday is in `days`, marker `key:YYYY-MM-DD` of today. Same two guards as
+  weekly: an *open* task for the key (even from an earlier day) blocks, and a
+  task carrying today's marker blocks (completed early today). It exists because
+  N `weekly` rules with different keys do not block each other, so a missed day
+  piled up a second open task. Missed days are never backfilled.
 - **Per-rule body**: chose Option A — a single optional `body:` field (free
   markdown) over structured `objective/tasks/acceptance` fields. When present it
   replaces the `TODO` stub verbatim; when absent the stub is emitted unchanged so
