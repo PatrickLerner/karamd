@@ -6,6 +6,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-08
+
+### Fixed
+
+- macOS app: quick capture no longer fails with "Not logged in" when the app
+  was started with another user's environment (for example via `sudo -u`).
+  Claude now always runs with your own home directory.
+- macOS app: when quick capture fails, the next open of the capture panel
+  shows the text again. Text closed without sending also stays.
+
 ## [0.17.0] - 2026-12-07
 
 ### Added
