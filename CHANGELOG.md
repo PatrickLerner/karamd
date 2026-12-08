@@ -15,6 +15,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Claude now always runs with your own home directory.
 - macOS app: when quick capture fails, the next open of the capture panel
   shows the text again. Text closed without sending also stays.
+- macOS app: a failed quick capture is also saved to `~/Desktop/todo_<id>.txt`,
+  and the notification names the file.
 
 ## [0.17.0] - 2026-12-07
 

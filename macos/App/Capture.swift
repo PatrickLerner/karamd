@@ -238,8 +238,13 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
         hide()
         draft = ""
         Task {
-            let r = await Self.runClaude(text)
-            if !r.ok, draft.isEmpty { draft = text }
+            var r = await Self.runClaude(text)
+            if !r.ok {
+                if draft.isEmpty { draft = text }
+                if let name = Self.saveFallback(text) {
+                    r = .init(ok: false, message: "Saved to Desktop/\(name). " + r.message, id: nil)
+                }
+            }
             await report(r)
         }
     }
@@ -266,6 +271,13 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
             """)
         if r.timedOut { return .init(ok: false, message: "claude timed out after 5 minutes", id: nil) }
         return CaptureRequest.parse(output, exitCode: r.status)
+    }
+
+    /// Keeps a failed capture on the Desktop so it survives until it is filed by hand.
+    nonisolated private static func saveFallback(_ text: String) -> String? {
+        let name = "todo_\(UUID().uuidString.prefix(8).lowercased()).txt"
+        let url = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Desktop/\(name)")
+        return (try? Data((text + "\n").utf8).write(to: url)) != nil ? name : nil
     }
 
     nonisolated private static func appendLog(_ s: String) {
