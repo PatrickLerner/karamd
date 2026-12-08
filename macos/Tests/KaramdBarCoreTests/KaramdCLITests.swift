@@ -122,7 +122,15 @@ struct KaramdCLITests {
     }
 
     @Test func cleanEnvDropsClaudeMarkers() {
-        #expect(KaramdCLI.cleanEnv(["CLAUDECODE": "1", "CLAUDE_X": "1", "PATH": "/bin"]) == ["PATH": "/bin"])
+        #expect(
+            KaramdCLI.cleanEnv(["CLAUDECODE": "1", "CLAUDE_X": "1", "PATH": "/bin"], home: "/h") == [
+                "PATH": "/bin", "HOME": "/h",
+            ])
+    }
+
+    /// Started via `sudo -u`, the app inherits root's HOME and claude finds no login.
+    @Test func cleanEnvForcesUserHome() {
+        #expect(KaramdCLI.cleanEnv(["HOME": "/var/root"], home: "/Users/u") == ["HOME": "/Users/u"])
     }
 
     static let realBin = ProcessInfo.processInfo.environment["KARAMD_BIN"]

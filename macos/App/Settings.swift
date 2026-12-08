@@ -45,7 +45,10 @@ enum Karamd {
         }
     }
 
-    static var cleanEnv: [String: String] { KaramdCLI.cleanEnv(ProcessInfo.processInfo.environment) }
+    static var cleanEnv: [String: String] {
+        KaramdCLI.cleanEnv(
+            ProcessInfo.processInfo.environment, home: FileManager.default.homeDirectoryForCurrentUser.path)
+    }
 }
 
 extension KaramdCLI {

@@ -20,6 +20,8 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
     /// Keeps the panel open while a permission prompt takes key status.
     private var holdOpen = false
     private var fieldPad: CGFloat = 0
+    /// Text to restore on the next open: unsent input, or a capture that failed.
+    private var draft = ""
     nonisolated private static let log = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Logs/karamd-bar-capture.log")
 
@@ -128,9 +130,15 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
         NSApp.activate()
         p.makeKeyAndOrderFront(nil)
         p.makeFirstResponder(field)
+        if !draft.isEmpty {
+            field.stringValue = draft
+            field.currentEditor()?.selectedRange = NSRange(location: draft.utf16.count, length: 0)
+            resize()
+        }
     }
 
     private func hide() {
+        if let field { draft = field.stringValue }
         dictation?.cancel()
         dictation = nil
         if let o = resignObserver { NotificationCenter.default.removeObserver(o) }
@@ -228,7 +236,12 @@ final class Capture: NSObject, UNUserNotificationCenterDelegate, NSTextFieldDele
 
     private func submit(_ text: String) {
         hide()
-        Task { await report(await Self.runClaude(text)) }
+        draft = ""
+        Task {
+            let r = await Self.runClaude(text)
+            if !r.ok, draft.isEmpty { draft = text }
+            await report(r)
+        }
     }
 
     nonisolated private static func runClaude(_ text: String) async -> CaptureRequest.Outcome {

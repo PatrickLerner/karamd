@@ -111,8 +111,9 @@ public struct KaramdCLI: Sendable {
         ["msg", "--socket", socket, "create-window"] + terminalArgs
     }
 
-    /// The environment without Claude session markers inherited from a parent session.
-    public static func cleanEnv(_ env: [String: String]) -> [String: String] {
-        env.filter { !$0.key.hasPrefix("CLAUDE") }
+    /// The environment without Claude session markers from a parent session, with HOME forced to the
+    /// user's own: an app started via `sudo -u` inherits root's.
+    public static func cleanEnv(_ env: [String: String], home: String) -> [String: String] {
+        env.filter { !$0.key.hasPrefix("CLAUDE") }.merging(["HOME": home]) { _, new in new }
     }
 }
