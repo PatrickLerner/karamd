@@ -6,6 +6,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-27
+
+### Added
+
+- macOS app: the task editor shows each link in the notes as a chip. Click a chip
+  to open the link in your browser.
+
 ## [0.17.1] - 2026-12-08
 
 ### Fixed
