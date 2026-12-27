@@ -440,6 +440,13 @@ struct TaskEditor: View {
                 .padding(.horizontal, 27)
                 .padding(.top, 14)
 
+            let links = NoteLink.find(in: text)
+            if !links.isEmpty {
+                LinkRow(links: links)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 10)
+            }
+
             footer(t)
         }
     }
